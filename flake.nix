@@ -14,7 +14,7 @@
           pname = "abs-norm";
           version = "0.1.0";
           src = ./.;
-          npmDepsHash = "sha256-3twAfHs/aOKYHF4XE6cOu+8LUXzEBER5nKW+M8gJaJQ=";
+          npmDepsHash = "sha256-08z5wQ+qoUGYbffNr0VJtaI1RV2ufqR4XsCOp+4ddrY=";
           dontNpmBuild = true;
           dontConfigure = true;
           dontBuild = true;

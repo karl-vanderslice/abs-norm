@@ -21,11 +21,11 @@
     "precommit:run": "pre-commit run --all-files"
   },
   "dependencies": {
-    "cheerio": "^1.1.2",
     "express": "^4.21.2"
   },
   "devDependencies": {
     "@vitest/coverage-v8": "^2.1.9",
+    "cheerio": "^1.1.2",
     "fast-xml-parser": "^4.5.0",
     "pre-commit": "^1.2.2",
     "supertest": "^7.1.1",
