@@ -1,9 +1,12 @@
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { XMLParser } from 'fast-xml-parser';
 import { createApp } from '../../src/app.js';
+import { parsePort } from '../../src/server.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -94,6 +97,71 @@ describe('HTTP integration', () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ matches: [] });
+  });
+
+  it('omits X-Powered-By header and normalizes trailing slashes on publicBaseUrl', async () => {
+    const app = createApp({
+      dataPath,
+      publicBaseUrl: 'http://localhost:8042///'
+    });
+    const res = await request(app)
+      .get('/search')
+      .query({ mediaType: 'podcast', query: 'norm' });
+
+    expect(res.status).toBe(200);
+    expect(res.headers['x-powered-by']).toBeUndefined();
+    expect(res.body.matches[0].feedUrl).toBe('http://localhost:8042/rss/norm-macdonald-live.xml');
+  });
+
+  it('returns empty matches for whitespace-only or object-shaped queries', async () => {
+    const app = buildTestApp();
+    const blank = await request(app).get('/search?mediaType=podcast&query=%20%20');
+    expect(blank.status).toBe(200);
+    expect(blank.body).toEqual({ matches: [] });
+
+    const nested = await request(app).get('/search?mediaType=podcast&query[a]=norm');
+    expect(nested.status).toBe(200);
+    expect(nested.body).toEqual({ matches: [] });
+
+    const dup = await request(app).get('/search?mediaType=podcast&mediaType=book&query=norm&query=extra');
+    expect(dup.status).toBe(200);
+    expect(dup.body.matches).toHaveLength(1);
+  });
+
+  it('validates PORT strictly in parsePort', () => {
+    expect(parsePort(undefined)).toBe(8042);
+    expect(parsePort('')).toBe(8042);
+    expect(parsePort('8042')).toBe(8042);
+    expect(() => parsePort('0')).toThrow(RangeError);
+    expect(() => parsePort('65536')).toThrow(RangeError);
+    expect(() => parsePort('abc')).toThrow(RangeError);
+    expect(() => parsePort('-5')).toThrow(RangeError);
+  });
+});
+
+describe('HTTP integration with corrupt dataset', () => {
+  it('returns clean 500 JSON and XML responses when dataset JSON is malformed', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'abs-norm-corrupt-'));
+    const badPath = path.join(dir, 'corrupt.json');
+    fs.writeFileSync(badPath, '{not-valid-json', 'utf8');
+    try {
+      const app = createApp({ dataPath: badPath, publicBaseUrl: 'http://localhost:8042' });
+      const s = await request(app).get('/search').query({ query: 'norm' });
+      expect(s.status).toBe(500);
+      expect(s.body.error).toContain('invalid JSON');
+
+      const p = await request(app).get('/podcast/norm-macdonald-live');
+      expect(p.status).toBe(500);
+      expect(p.body.error).toContain('invalid JSON');
+
+      const r = await request(app).get('/rss/norm-macdonald-live.xml');
+      expect(r.status).toBe(500);
+      expect(r.headers['content-type']).toContain('application/xml');
+      expect(r.text).toContain('<error>');
+      expect(r.text).toContain('invalid JSON');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

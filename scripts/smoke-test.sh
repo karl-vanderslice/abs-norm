@@ -3,23 +3,38 @@ set -euo pipefail
 
 PORT="${SMOKE_PORT:-18042}"
 BASE_URL="http://127.0.0.1:${PORT}"
+LOG_FILE="$(mktemp "${TMPDIR:-/tmp}/abs-norm-smoke.XXXXXX.log")"
 
 cleanup() {
   if [[ -n "${server_pid:-}" ]]; then
     kill "${server_pid}" >/dev/null 2>&1 || true
+    wait "${server_pid}" >/dev/null 2>&1 || true
   fi
+  rm -f -- "$LOG_FILE"
 }
 trap cleanup EXIT
 
-PORT="$PORT" PUBLIC_BASE_URL="$BASE_URL" node src/server.js >/tmp/abs-norm-smoke.log 2>&1 &
+PORT="$PORT" PUBLIC_BASE_URL="$BASE_URL" node src/server.js >"$LOG_FILE" 2>&1 &
 server_pid=$!
 
+ready=0
 for _ in $(seq 1 40); do
   if curl -fsS "$BASE_URL/healthz" >/dev/null 2>&1; then
+    ready=1
     break
+  fi
+  if ! kill -0 "$server_pid" 2>/dev/null; then
+    cat "$LOG_FILE" >&2
+    echo "Server exited before passing /healthz" >&2
+    exit 1
   fi
   sleep 0.25
 done
+if [[ "$ready" -ne 1 ]]; then
+  cat "$LOG_FILE" >&2
+  echo "Server did not become ready on $BASE_URL" >&2
+  exit 1
+fi
 
 curl -fsS "$BASE_URL/healthz" | jq -e '.ok == true' >/dev/null
 

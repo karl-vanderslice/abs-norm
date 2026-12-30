@@ -3,7 +3,8 @@ import { loadDatasetFromPath } from './dataset.js';
 import { buildRss, matchScore, normalize, toAbsMatch } from './metadata.js';
 
 function withRuntimeFeedUrl(dataset, publicBaseUrl) {
-  const feedUrl = `${publicBaseUrl}/rss/norm-macdonald-live.xml`;
+  const base = (publicBaseUrl || '').toString().replace(/\/+$/, '');
+  const feedUrl = `${base}/rss/norm-macdonald-live.xml`;
   return {
     ...dataset,
     podcast: {
@@ -13,27 +14,46 @@ function withRuntimeFeedUrl(dataset, publicBaseUrl) {
   };
 }
 
+function queryParam(value) {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value) && typeof value[0] === 'string') return value[0];
+  return '';
+}
+
+function safeLoadDataset(dataPath) {
+  try {
+    return { dataset: loadDatasetFromPath(dataPath), invalid: false };
+  } catch {
+    return { dataset: null, invalid: true };
+  }
+}
+
 export function createApp({ dataPath, publicBaseUrl }) {
   const app = express();
+  app.disable('x-powered-by');
 
   app.get('/healthz', (_req, res) => {
     res.json({ ok: true });
   });
 
   app.get('/search', (req, res) => {
-    const dataset = loadDatasetFromPath(dataPath);
+    const { dataset, invalid } = safeLoadDataset(dataPath);
     if (!dataset) {
-      return res.status(500).json({ error: 'Dataset not found. Run `make scrape` first.' });
+      return res.status(500).json({
+        error: invalid
+          ? 'Dataset is unreadable or invalid JSON. Run `make scrape` to rebuild it.'
+          : 'Dataset not found. Run `make scrape` first.'
+      });
     }
     const runtimeDataset = withRuntimeFeedUrl(dataset, publicBaseUrl);
 
-    const mediaType = normalize(req.query.mediaType);
+    const mediaType = normalize(queryParam(req.query.mediaType));
     if (mediaType && mediaType !== 'podcast') {
       return res.json({ matches: [] });
     }
 
-    const query = (req.query.query || req.query.title || '').toString();
-    const author = (req.query.author || '').toString();
+    const query = (queryParam(req.query.query) || queryParam(req.query.title)).trim();
+    const author = queryParam(req.query.author).trim();
 
     const haystack = [
       runtimeDataset.podcast.title,
@@ -55,18 +75,25 @@ export function createApp({ dataPath, publicBaseUrl }) {
   });
 
   app.get('/podcast/norm-macdonald-live', (_req, res) => {
-    const dataset = loadDatasetFromPath(dataPath);
+    const { dataset, invalid } = safeLoadDataset(dataPath);
     if (!dataset) {
-      return res.status(500).json({ error: 'Dataset not found. Run `make scrape` first.' });
+      return res.status(500).json({
+        error: invalid
+          ? 'Dataset is unreadable or invalid JSON. Run `make scrape` to rebuild it.'
+          : 'Dataset not found. Run `make scrape` first.'
+      });
     }
 
     return res.json(withRuntimeFeedUrl(dataset, publicBaseUrl));
   });
 
   app.get('/rss/norm-macdonald-live.xml', (_req, res) => {
-    const dataset = loadDatasetFromPath(dataPath);
+    const { dataset, invalid } = safeLoadDataset(dataPath);
     if (!dataset) {
-      return res.status(500).type('application/xml').send('<error>Dataset not found. Run make scrape first.</error>');
+      const msg = invalid
+        ? 'Dataset is unreadable or invalid JSON. Run make scrape to rebuild it.'
+        : 'Dataset not found. Run make scrape first.';
+      return res.status(500).type('application/xml').send(`<error>${msg}</error>`);
     }
 
     const runtimeDataset = withRuntimeFeedUrl(dataset, publicBaseUrl);
