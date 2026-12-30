@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import express from 'express';
 import { loadDatasetFromPath } from './dataset.js';
 import { buildRss, matchScore, normalize, toAbsMatch } from './metadata.js';
@@ -20,9 +21,30 @@ function queryParam(value) {
   return '';
 }
 
+function isValidDataset(dataset) {
+  return Boolean(
+    dataset &&
+      typeof dataset === 'object' &&
+      !Array.isArray(dataset) &&
+      dataset.podcast &&
+      typeof dataset.podcast === 'object' &&
+      !Array.isArray(dataset.podcast) &&
+      Array.isArray(dataset.podcast.tags) &&
+      Array.isArray(dataset.podcast.genres) &&
+      Array.isArray(dataset.episodes)
+  );
+}
+
 function safeLoadDataset(dataPath) {
+  if (!fs.existsSync(dataPath)) {
+    return { dataset: null, invalid: false };
+  }
   try {
-    return { dataset: loadDatasetFromPath(dataPath), invalid: false };
+    const dataset = loadDatasetFromPath(dataPath);
+    if (!isValidDataset(dataset)) {
+      return { dataset: null, invalid: true };
+    }
+    return { dataset, invalid: false };
   } catch {
     return { dataset: null, invalid: true };
   }
@@ -52,7 +74,7 @@ export function createApp({ dataPath, publicBaseUrl }) {
       return res.json({ matches: [] });
     }
 
-    const query = (queryParam(req.query.query) || queryParam(req.query.title)).trim();
+    const query = queryParam(req.query.query).trim() || queryParam(req.query.title).trim();
     const author = queryParam(req.query.author).trim();
 
     const haystack = [

@@ -27,7 +27,6 @@
     "@vitest/coverage-v8": "^2.1.9",
     "cheerio": "^1.1.2",
     "fast-xml-parser": "^4.5.0",
-    "pre-commit": "^1.2.2",
     "supertest": "^7.1.1",
     "vitest": "^2.1.8"
   }

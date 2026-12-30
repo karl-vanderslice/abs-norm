@@ -128,6 +128,14 @@ describe('HTTP integration', () => {
     expect(dup.body.matches).toHaveLength(1);
   });
 
+  it('falls back to title when query is whitespace-only', async () => {
+    const app = buildTestApp();
+    const res = await request(app).get('/search?mediaType=podcast&query=%20%20&title=norm');
+    expect(res.status).toBe(200);
+    expect(res.body.matches).toHaveLength(1);
+    expect(res.body.matches[0].title).toBe('Norm Macdonald Live');
+  });
+
   it('validates PORT strictly in parsePort', () => {
     expect(parsePort(undefined)).toBe(8042);
     expect(parsePort('')).toBe(8042);
@@ -159,6 +167,31 @@ describe('HTTP integration with corrupt dataset', () => {
       expect(r.headers['content-type']).toContain('application/xml');
       expect(r.text).toContain('<error>');
       expect(r.text).toContain('invalid JSON');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('returns clean 500 JSON and XML responses when dataset JSON has invalid shape', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'abs-norm-shape-'));
+    try {
+      for (const payload of ['null', '{}', '{"podcast":null,"episodes":[]}', '{"podcast":{"tags":[],"genres":[]},"episodes":"bad"}']) {
+        const badPath = path.join(dir, 'shape.json');
+        fs.writeFileSync(badPath, payload, 'utf8');
+        const app = createApp({ dataPath: badPath, publicBaseUrl: 'http://localhost:8042' });
+
+        const s = await request(app).get('/search').query({ query: 'norm' });
+        expect(s.status).toBe(500);
+        expect(s.body.error).toContain('invalid JSON');
+
+        const p = await request(app).get('/podcast/norm-macdonald-live');
+        expect(p.status).toBe(500);
+        expect(p.body.error).toContain('invalid JSON');
+
+        const r = await request(app).get('/rss/norm-macdonald-live.xml');
+        expect(r.status).toBe(500);
+        expect(r.headers['content-type']).toContain('application/xml');
+        expect(r.text).toContain('invalid JSON');
+      }
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
