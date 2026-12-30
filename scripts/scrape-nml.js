@@ -157,7 +157,11 @@ function stripWikiMarkup(value) {
 }
 
 function toIsoDate(dateText) {
-  const parsed = new Date(dateText);
+  const text = cleanText(dateText);
+  if (!text) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2}|GMT|UTC)$/i.test(text);
+  const parsed = new Date(hasZone ? text : `${text} UTC`);
   if (Number.isNaN(parsed.getTime())) return null;
   return parsed.toISOString().slice(0, 10);
 }
@@ -377,7 +381,7 @@ async function main() {
     }
 
     const archiveDescription = cleanText(episode.description);
-    episode.description = buildFriendlyDescription(episode, imdbMetadata?.description || archiveDescription);
+    episode.description = buildFriendlyDescription(episode, archiveDescription);
     episode.friendlyTitle = buildFriendlyTitle(episode.season, episode.episodeNumber, episode.guest);
     episode.publishedDate = episode.releaseDate;
 
