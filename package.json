@@ -12,7 +12,7 @@
     "dev": "node --watch src/server.js",
     "scrape": "node scripts/scrape-nml.js",
     "lint": "node --check src/server.js && node --check src/app.js && node --check src/metadata.js && node --check src/dataset.js && node --check scripts/scrape-nml.js",
-    "test": "npm run test:unit && npm run test:integration && npm run test:smoke",
+    "test": "vitest run && npm run test:smoke",
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
     "test:smoke": "bash scripts/smoke-test.sh",

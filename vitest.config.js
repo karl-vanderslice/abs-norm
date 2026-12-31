@@ -5,7 +5,6 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/**/*.test.js'],
     coverage: {
-      enabled: true,
       provider: 'v8',
       reporter: ['text', 'lcov'],
       include: ['src/**/*.js']

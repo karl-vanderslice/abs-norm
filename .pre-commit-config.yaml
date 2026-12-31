@@ -11,12 +11,12 @@ repos:
     hooks:
       - id: abs-norm-lint
         name: abs-norm lint
-        entry: nix develop "path:." -c npm run lint
+        entry: nix develop . -c npm run lint
         language: system
         pass_filenames: false
 
       - id: abs-norm-test
         name: abs-norm tests
-        entry: nix develop "path:." -c npm test
+        entry: nix develop . -c npm test
         language: system
         pass_filenames: false

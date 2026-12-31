@@ -12,7 +12,7 @@ Self-hosted Audiobookshelf custom metadata provider and RSS feed for Norm Macdon
 
 ## Commands
 
-Run project tasks inside the flake dev shell via `make` (wraps `nix develop "path:$(CURDIR)" -c ...`):
+Run project tasks inside the flake dev shell via `make` (wraps `nix develop "$(CURDIR)" -c ...`):
 
 - `make install`: install Node dependencies (`npm ci`).
 - `make lint`: syntax-check sources (`node --check`).
@@ -26,7 +26,7 @@ Run project tasks inside the flake dev shell via `make` (wraps `nix develop "pat
 Direct Vitest invocation:
 
 ```sh
-nix develop --no-update-lock-file "path:." -c npx vitest run
+nix develop --no-update-lock-file . -c npx vitest run
 ```
 
 ## Checks and landing

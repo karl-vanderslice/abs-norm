@@ -1,2 +1,2 @@
 [pre-merge]
-check = "nix develop --no-update-lock-file path:. -c sh -c 'test -d node_modules || npm ci; npm run lint && npm test'"
+check = "nix develop --no-update-lock-file . -c sh -c 'test -d node_modules || npm ci; npm run lint && npm test'"
