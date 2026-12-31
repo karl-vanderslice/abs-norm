@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PORT="${SMOKE_PORT:-18042}"
+if [[ -n "${SMOKE_PORT:-}" ]]; then
+  PORT="$SMOKE_PORT"
+else
+  PORT="$(node -e "const net = require('node:net'); const s = net.createServer(); s.listen(0, '127.0.0.1', () => { console.log(s.address().port); s.close(); });")"
+fi
 BASE_URL="http://127.0.0.1:${PORT}"
 LOG_FILE="$(mktemp "${TMPDIR:-/tmp}/abs-norm-smoke.XXXXXX.log")"
 
@@ -19,14 +23,19 @@ server_pid=$!
 
 ready=0
 for _ in $(seq 1 40); do
-  if curl -fsS "$BASE_URL/healthz" >/dev/null 2>&1; then
-    ready=1
-    break
-  fi
   if ! kill -0 "$server_pid" 2>/dev/null; then
     cat "$LOG_FILE" >&2
     echo "Server exited before passing /healthz" >&2
     exit 1
+  fi
+  if curl -fsS "$BASE_URL/healthz" >/dev/null 2>&1; then
+    if ! kill -0 "$server_pid" 2>/dev/null; then
+      cat "$LOG_FILE" >&2
+      echo "Server exited while probing /healthz (port may be held by another process)" >&2
+      exit 1
+    fi
+    ready=1
+    break
   fi
   sleep 0.25
 done
@@ -51,13 +60,13 @@ printf '%s' "$podcast_json" | jq -e '([.episodes[].guid] | unique | length) == 3
 printf '%s' "$podcast_json" | jq -e 'all(.episodes[]; has("thumbnail") and has("mediaUrl") and has("releaseDate"))' >/dev/null
 
 rss_xml="$(curl -fsS "$BASE_URL/rss/norm-macdonald-live.xml")"
-item_count="$(printf '%s' "$rss_xml" | grep -o '<item>' | wc -l | tr -d ' ')"
+item_count="$(grep -o '<item>' <<<"$rss_xml" | wc -l | tr -d ' ')"
 if [[ "$item_count" != "39" ]]; then
   echo "Expected 39 RSS items, found $item_count" >&2
   exit 1
 fi
 
-printf '%s' "$rss_xml" | grep -q '<itunes:type>episodic</itunes:type>'
-printf '%s' "$rss_xml" | grep -q '<title>Norm Macdonald Live</title>'
+grep -q '<itunes:type>episodic</itunes:type>' <<<"$rss_xml"
+grep -q '<title>Norm Macdonald Live</title>' <<<"$rss_xml"
 
 echo "Smoke test passed"

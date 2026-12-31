@@ -19,9 +19,8 @@ export function toRfc2822(dateInput) {
 }
 
 export function matchScore(query, haystackValues) {
-  if (!query) return 1;
   const q = normalize(query);
-  if (!q) return 1;
+  if (!q) return 0;
 
   let best = 0;
   for (const value of haystackValues) {
@@ -127,7 +126,7 @@ export function buildRss(dataset) {
     `    <description>${escapeXml(podcast.description)}</description>`,
     `    <language>${escapeXml(podcast.language)}</language>`,
     `    <pubDate>${escapeXml(toRfc2822(podcast.releaseDate))}</pubDate>`,
-    `    <lastBuildDate>${escapeXml(new Date().toUTCString())}</lastBuildDate>`,
+    `    <lastBuildDate>${escapeXml(toRfc2822(dataset.generatedAt || podcast.releaseDate))}</lastBuildDate>`,
     '    <generator>abs-norm</generator>',
     '    <image>',
     `      <url>${escapeXml(podcast.cover)}</url>`,

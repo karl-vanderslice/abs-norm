@@ -35,39 +35,71 @@ function isValidDataset(dataset) {
   );
 }
 
-function safeLoadDataset(dataPath) {
-  if (!fs.existsSync(dataPath)) {
-    return { dataset: null, invalid: false };
-  }
-  try {
-    const dataset = loadDatasetFromPath(dataPath);
-    if (!isValidDataset(dataset)) {
-      return { dataset: null, invalid: true };
+function createDatasetCache(dataPath, publicBaseUrl) {
+  let cached = null;
+
+  return () => {
+    let stat;
+    try {
+      stat = fs.statSync(dataPath);
+    } catch (err) {
+      cached = null;
+      return { entry: null, invalid: err?.code !== 'ENOENT' };
     }
-    return { dataset, invalid: false };
-  } catch {
-    return { dataset: null, invalid: true };
-  }
+
+    const stamp = `${stat.mtimeMs}:${stat.size}:${stat.ino}`;
+    if (cached && cached.stamp === stamp) {
+      return { entry: cached, invalid: false };
+    }
+
+    try {
+      const dataset = loadDatasetFromPath(dataPath);
+      if (!isValidDataset(dataset)) {
+        cached = null;
+        return { entry: null, invalid: true };
+      }
+      const runtimeDataset = withRuntimeFeedUrl(dataset, publicBaseUrl);
+      const haystack = [
+        runtimeDataset.podcast.title,
+        runtimeDataset.podcast.subtitle,
+        runtimeDataset.podcast.author,
+        ...runtimeDataset.podcast.tags,
+        ...runtimeDataset.podcast.genres,
+        ...runtimeDataset.episodes.map((episode) => episode.title)
+      ];
+      cached = {
+        stamp,
+        runtimeDataset,
+        haystack,
+        absMatch: toAbsMatch(runtimeDataset),
+        rssXml: buildRss(runtimeDataset)
+      };
+      return { entry: cached, invalid: false };
+    } catch {
+      cached = null;
+      return { entry: null, invalid: true };
+    }
+  };
 }
 
 export function createApp({ dataPath, publicBaseUrl }) {
   const app = express();
   app.disable('x-powered-by');
+  const getDataset = createDatasetCache(dataPath, publicBaseUrl);
 
   app.get('/healthz', (_req, res) => {
     res.json({ ok: true });
   });
 
   app.get('/search', (req, res) => {
-    const { dataset, invalid } = safeLoadDataset(dataPath);
-    if (!dataset) {
+    const { entry, invalid } = getDataset();
+    if (!entry) {
       return res.status(500).json({
         error: invalid
           ? 'Dataset is unreadable or invalid JSON. Run `make scrape` to rebuild it.'
           : 'Dataset not found. Run `make scrape` first.'
       });
     }
-    const runtimeDataset = withRuntimeFeedUrl(dataset, publicBaseUrl);
 
     const mediaType = normalize(queryParam(req.query.mediaType));
     if (mediaType && mediaType !== 'podcast') {
@@ -77,28 +109,19 @@ export function createApp({ dataPath, publicBaseUrl }) {
     const query = queryParam(req.query.query).trim() || queryParam(req.query.title).trim();
     const author = queryParam(req.query.author).trim();
 
-    const haystack = [
-      runtimeDataset.podcast.title,
-      runtimeDataset.podcast.subtitle,
-      runtimeDataset.podcast.author,
-      ...runtimeDataset.podcast.tags,
-      ...runtimeDataset.podcast.genres,
-      ...runtimeDataset.episodes.map((episode) => episode.title)
-    ];
-
-    const titleScore = query ? matchScore(query, haystack) : 0;
-    const authorScore = author ? matchScore(author, [runtimeDataset.podcast.author]) : 0;
+    const titleScore = query ? matchScore(query, entry.haystack) : 0;
+    const authorScore = author ? matchScore(author, [entry.runtimeDataset.podcast.author]) : 0;
     const score = Math.max(titleScore, authorScore);
     if (score <= 0) {
       return res.json({ matches: [] });
     }
 
-    return res.json({ matches: [toAbsMatch(runtimeDataset)] });
+    return res.json({ matches: [entry.absMatch] });
   });
 
   app.get('/podcast/norm-macdonald-live', (_req, res) => {
-    const { dataset, invalid } = safeLoadDataset(dataPath);
-    if (!dataset) {
+    const { entry, invalid } = getDataset();
+    if (!entry) {
       return res.status(500).json({
         error: invalid
           ? 'Dataset is unreadable or invalid JSON. Run `make scrape` to rebuild it.'
@@ -106,20 +129,19 @@ export function createApp({ dataPath, publicBaseUrl }) {
       });
     }
 
-    return res.json(withRuntimeFeedUrl(dataset, publicBaseUrl));
+    return res.json(entry.runtimeDataset);
   });
 
   app.get('/rss/norm-macdonald-live.xml', (_req, res) => {
-    const { dataset, invalid } = safeLoadDataset(dataPath);
-    if (!dataset) {
+    const { entry, invalid } = getDataset();
+    if (!entry) {
       const msg = invalid
         ? 'Dataset is unreadable or invalid JSON. Run make scrape to rebuild it.'
         : 'Dataset not found. Run make scrape first.';
       return res.status(500).type('application/xml').send(`<error>${msg}</error>`);
     }
 
-    const runtimeDataset = withRuntimeFeedUrl(dataset, publicBaseUrl);
-    return res.type('application/xml').send(buildRss(runtimeDataset));
+    return res.type('application/xml').send(entry.rssXml);
   });
 
   return app;

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { XMLParser } from 'fast-xml-parser';
 import { createApp } from '../../src/app.js';
@@ -119,6 +119,10 @@ describe('HTTP integration', () => {
     expect(blank.status).toBe(200);
     expect(blank.body).toEqual({ matches: [] });
 
+    const blankAuthor = await request(app).get('/search?mediaType=podcast&author=%20%20');
+    expect(blankAuthor.status).toBe(200);
+    expect(blankAuthor.body).toEqual({ matches: [] });
+
     const nested = await request(app).get('/search?mediaType=podcast&query[a]=norm');
     expect(nested.status).toBe(200);
     expect(nested.body).toEqual({ matches: [] });
@@ -126,6 +130,49 @@ describe('HTTP integration', () => {
     const dup = await request(app).get('/search?mediaType=podcast&mediaType=book&query=norm&query=extra');
     expect(dup.status).toBe(200);
     expect(dup.body.matches).toHaveLength(1);
+  });
+
+  it('caches parsed dataset per file stat, refreshes on file replacement, and serves RSS 304 via stable ETag', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'abs-norm-cache-'));
+    const tempPath = path.join(dir, 'dataset.json');
+    const original = JSON.parse(fs.readFileSync(dataPath, 'utf8'));
+    fs.writeFileSync(tempPath, JSON.stringify(original), 'utf8');
+    const readSpy = vi.spyOn(fs, 'readFileSync');
+    try {
+      const app = createApp({ dataPath: tempPath, publicBaseUrl: 'http://localhost:8042' });
+
+      const rss1 = await request(app).get('/rss/norm-macdonald-live.xml');
+      expect(rss1.status).toBe(200);
+      expect(rss1.headers.etag).toBeTruthy();
+
+      const rss2 = await request(app)
+        .get('/rss/norm-macdonald-live.xml')
+        .set('If-None-Match', rss1.headers.etag);
+      expect(rss2.status).toBe(304);
+
+      const pod = await request(app).get('/podcast/norm-macdonald-live');
+      expect(pod.status).toBe(200);
+      expect(readSpy).toHaveBeenCalledTimes(1);
+
+      const updated = {
+        ...original,
+        generatedAt: '2026-12-31T12:00:00.000Z',
+        podcast: { ...original.podcast, title: 'Norm Macdonald Live Updated' }
+      };
+      fs.writeFileSync(tempPath, JSON.stringify(updated), 'utf8');
+      const future = new Date(Date.now() + 2000);
+      fs.utimesSync(tempPath, future, future);
+
+      const rss3 = await request(app)
+        .get('/rss/norm-macdonald-live.xml')
+        .set('If-None-Match', rss1.headers.etag);
+      expect(rss3.status).toBe(200);
+      expect(rss3.text).toContain('<title>Norm Macdonald Live Updated</title>');
+      expect(readSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      readSpy.mockRestore();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('falls back to title when query is whitespace-only', async () => {

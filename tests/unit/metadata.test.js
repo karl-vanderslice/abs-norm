@@ -22,10 +22,12 @@ describe('metadata helpers', () => {
     expect(toRfc2822('2013-03-26')).toContain('Tue, 26 Mar 2013');
   });
 
-  it('scores exact query matches highest', () => {
+  it('scores exact query matches highest and returns 0 for blank queries', () => {
     expect(matchScore('Norm Macdonald Live', ['Norm Macdonald Live'])).toBe(100);
     expect(matchScore('Norm', ['Norm Macdonald Live'])).toBeGreaterThan(0);
     expect(matchScore('zzz', ['Norm Macdonald Live'])).toBe(0);
+    expect(matchScore('', ['Norm Macdonald Live'])).toBe(0);
+    expect(matchScore('   ', ['Norm Macdonald Live'])).toBe(0);
   });
 
   it('maps dataset to ABS custom provider shape', () => {
